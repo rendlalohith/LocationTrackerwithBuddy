@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Buddy - Live Location Sharing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<style>
+:root{--bg:#070b14;--surface:#0d1420;--surface-2:#141e2f;--line:#1f2b40;--ink:#e9eef6;--muted:#8794aa;--accent:#ff7a3d;--accent-ink:#1a0b03;--ok:#6fcf97;
+--serif:'Instrument Serif',Georgia,serif;--mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{font-family:'Inter',system-ui,sans-serif;font-size:14px;color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+
+#map{position:fixed;inset:0;z-index:0;background:
+ radial-gradient(1.2px 1.2px at 12% 22%,#cfe0ff 50%,transparent 51%),radial-gradient(1px 1px at 78% 12%,#cfe0ff 50%,transparent 51%),
+ radial-gradient(1.4px 1.4px at 88% 64%,#cfe0ff 50%,transparent 51%),radial-gradient(1px 1px at 30% 82%,#cfe0ff 50%,transparent 51%),
+ radial-gradient(1px 1px at 56% 40%,#cfe0ff 50%,transparent 51%),radial-gradient(1.2px 1.2px at 6% 70%,#cfe0ff 50%,transparent 51%),
+ radial-gradient(120% 90% at 50% 100%,#0a1a44 0%,#050b1e 55%,#02040c 100%)}
+
+/* top bar */
+.nav{position:fixed;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;justify-content:space-between;padding:18px 28px;pointer-events:none}
+.nav>*{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:17px;letter-spacing:-.01em}
+.navr{display:flex;align-items:center;gap:18px;font-size:13px}
+.place{display:none;align-items:center;gap:6px;max-width:240px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.badge{display:flex;align-items:center;gap:7px;color:var(--muted)}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.badge.on{color:var(--ok)}
+
+/* buttons + fields */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:13.5px;padding:10px 16px;border-radius:8px;border:1px solid transparent;cursor:pointer;transition:background .15s,filter .15s;white-space:nowrap}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--accent);color:var(--accent-ink)}
+.btn-primary:hover:not(:disabled){filter:brightness(1.1)}
+.btn-ghost{background:transparent;border-color:var(--line);color:var(--ink)}
+.btn-ghost:hover:not(:disabled){background:var(--surface-2)}
+.btn-danger{background:transparent;color:#ff8f8f;border-color:rgba(255,143,143,.35)}
+.btn-danger:hover:not(:disabled){background:rgba(255,143,143,.1)}
+.btn-sm{padding:6px 11px;font-size:12px}
+input,select{width:100%;padding:11px 12px;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;outline:none}
+input::placeholder{color:var(--muted)}
+input:focus,select:focus{border-color:var(--accent)}
+select option{background:#0d1420}
+
+/* hero */
+.hero{position:fixed;z-index:4;left:0;top:0;bottom:0;width:min(720px,100%);display:flex;flex-direction:column;justify-content:center;padding:0 32px 0 56px;
+ background:linear-gradient(90deg,rgba(5,8,16,.88) 0%,rgba(5,8,16,.55) 55%,transparent 100%);pointer-events:none;transition:opacity .5s,visibility .5s;animation:fade .8s ease both}
+.hero>*{pointer-events:auto}
+body.in-app .hero{opacity:0;visibility:hidden}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.hero h1{font-family:var(--serif);font-weight:400;font-size:clamp(42px,5.8vw,76px);line-height:1;letter-spacing:-.01em}
+.hero h1 em{color:var(--accent)}
+.hero p.lead{margin:22px 0 32px;max-width:430px;color:var(--muted);font-size:16.5px;line-height:1.55}
+.hero label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:7px}
+.join-row{display:flex;gap:8px;max-width:400px}
+.hero small{display:block;margin-top:12px;color:var(--muted);font-size:12.5px}
+
+/* sidebar sheet */
+.app{position:fixed;z-index:5;left:20px;top:70px;bottom:20px;width:372px;display:none;flex-direction:column;overflow:hidden;
+ background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 24px 60px -24px #000}
+body.in-app .app{display:flex}
+.sheet-head{padding:18px 18px 4px}
+.sheet-head h2{font-family:var(--serif);font-weight:400;font-size:30px;line-height:1.1}
+.share{padding:12px 18px 16px;border-bottom:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.coords{margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.muted{color:var(--muted);font-size:12.5px;margin-top:6px;line-height:1.45}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;padding:12px 0;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer;font-weight:500}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.pane{display:none;flex:1;overflow-y:auto;padding:6px 18px 16px;scrollbar-width:thin}
+.pane.on{display:block}
+.members{list-style:none}
+.members li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 0;border-bottom:1px solid var(--line)}
+.members li>div:first-child{display:flex;align-items:center;gap:10px;min-width:0}
+.av{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:13px;color:#0a0f18}
+.members small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.members .row{flex-wrap:nowrap}
+.pane .field{margin:14px 0 8px}
+.dist-out{margin-top:14px;font-size:13.5px;line-height:1.55}
+.dist-out small{color:var(--muted)}
+.chat-log{height:240px;overflow-y:auto;margin:14px 0 10px;font-size:13px}
+.chat-msg{padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.chat-msg.me{color:var(--accent)}
+.chat-msg.private{color:#e5c07b}
+.chat-form{display:grid;gap:8px}
+
+/* map tools */
+.tools{position:fixed;z-index:5;top:70px;right:20px;display:none;flex-direction:column;gap:6px;width:152px}
+body.in-app .tools{display:flex}
+.tools .btn,.tools select{width:100%;justify-content:flex-start;background:var(--surface);border:1px solid var(--line);color:var(--ink);font-size:13px;font-weight:500;padding:9px 12px}
+.tools .btn:hover{background:var(--surface-2)}
+
+.toast{position:fixed;z-index:9;bottom:24px;left:50%;transform:translateX(-50%);display:none;max-width:min(520px,90vw);padding:10px 16px;background:var(--surface);border:1px solid var(--line);border-radius:8px;font-size:13px;box-shadow:0 12px 30px -10px #000}
+/* pins */
+.pin{position:relative;width:24px;height:32px;cursor:pointer}
+.pin svg{display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.55))}
+.pin-label{position:absolute;bottom:37px;left:50%;transform:translateX(-50%);white-space:nowrap;font:600 12px 'Inter',sans-serif;color:#0a0f18;background:var(--c);padding:3px 8px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.pin-label::after{content:"";position:absolute;left:50%;bottom:-4px;width:8px;height:8px;background:var(--c);transform:translateX(-50%) rotate(45deg)}
+.maplibregl-popup-content{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:13px/1.5 'Inter',sans-serif;box-shadow:0 12px 30px -10px #000}
+.maplibregl-popup-tip{border-top-color:var(--surface)!important;border-bottom-color:var(--surface)!important}
+.maplibregl-ctrl-bottom-right{bottom:10px}
+
+.grab,.credit{display:none}
+@media(max-width:800px){
+ input,select{font-size:16px}
+ .btn{padding:12px 18px}
+ .nav{padding:calc(10px + env(safe-area-inset-top)) 14px 8px}
+ .brand{font-size:16px}
+ .navr{gap:10px;min-width:0}
+ .place{display:flex;max-width:36vw;font-size:12px}
+ .hero{width:100%;justify-content:flex-start;padding:calc(70px + env(safe-area-inset-top)) 22px 0;background:linear-gradient(180deg,rgba(5,8,16,.92) 0%,rgba(5,8,16,.72) 55%,transparent 100%)}
+ .hero h1{font-size:clamp(36px,11vw,50px)}
+ .hero p.lead{font-size:15px;margin:14px 0 22px}
+ .join-row{max-width:none}
+ .join-row .btn{padding:12px 22px}
+
+ /* map tools: one scrollable row under the top bar instead of a column on the globe */
+ .tools{top:calc(52px + env(safe-area-inset-top));left:10px;right:10px;width:auto;flex-direction:row;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+ .tools::-webkit-scrollbar{display:none}
+ .tools .btn,.tools select{width:auto;flex:none;border-radius:999px;padding:9px 14px;white-space:nowrap;background:rgba(13,20,32,.92)}
+ .tools select{padding-right:8px}
+
+ /* bottom sheet */
+ .app{left:0;right:0;bottom:0;top:auto;width:auto;border-radius:16px 16px 0 0;border-width:1px 0 0;padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -14px 40px -14px #000}
+ .app:not(.min){height:64vh;height:64dvh}
+ .grab{display:flex;justify-content:center;width:100%;padding:9px 0 3px;background:none;border:none;cursor:pointer}
+ .grab span{width:40px;height:4px;border-radius:2px;background:#33425e}
+ .sheet-head{padding:4px 16px 0}
+ .sheet-head h2{font-size:24px}
+ .share{padding:8px 16px 12px}
+ .share .row .btn{flex:1}
+ .app.min .coords{display:none}
+ .app.min .pane{display:none}
+ .pane{padding:4px 16px 12px;min-height:0}
+ .chat-log{height:auto;flex:1;min-height:110px;max-height:32vh;max-height:32dvh}
+ .credit{display:block;padding:6px 14px 8px;font-size:10px;color:var(--muted);text-align:center}
+ .maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{display:none}
+ .toast{bottom:auto;top:calc(104px + env(safe-area-inset-top))}
+}
+@media(prefers-reduced-motion:reduce){.hero{animation:none}}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<header class="nav">
+    <div class="brand">
+        <svg width="15" height="20" viewBox="0 0 24 32" aria-hidden="true"><path fill="#ff7a3d" d="M12 0C5.4 0 0 5.4 0 12c0 8.8 12 20 12 20s12-11.2 12-20C24 5.4 18.6 0 12 0z"/><circle cx="12" cy="12" r="4.5" fill="#070b14"/></svg>
+        Buddy
+    </div>
+    <div class="navr">
+        <div class="place" id="placeChip">
+            <svg width="11" height="15" viewBox="0 0 24 32" aria-hidden="true"><path fill="#8794aa" d="M12 0C5.4 0 0 5.4 0 12c0 8.8 12 20 12 20s12-11.2 12-20C24 5.4 18.6 0 12 0z"/><circle cx="12" cy="12" r="4.5" fill="#070b14"/></svg>
+            <span id="placeText"></span>
+        </div>
+        <div class="badge" id="connectionStatus">Disconnected</div>
+    </div>
+</header>
+
+<section class="hero" id="hero">
+    <h1>Know where your people are, <em>right now.</em></h1>
+    <p class="lead">Share your live location with friends, follow them across a real-time globe, and keep a conversation going while you do.</p>
+    <label for="userName">Your name</label>
+    <div class="join-row">
+        <input type="text" id="userName" placeholder="e.g. Lohith" maxlength="50" onkeydown="if(event.key==='Enter')joinApplication()">
+        <button class="btn btn-primary" id="joinBtn" onclick="joinApplication()">Join</button>
+    </div>
+    <small id="joinHint">No account needed.</small>
+</section>
+
+<aside class="app" id="app">
+    <button class="grab" onclick="toggleSheet()" aria-label="Expand or collapse panel"><span></span></button>
+    <div class="sheet-head"><h2 id="userDetails">Welcome</h2></div>
+    <div class="share">
+        <div class="row">
+            <button class="btn btn-primary" id="shareBtn" onclick="startLocationSharing()" disabled>Start sharing</button>
+            <button class="btn btn-ghost" id="stopBtn" onclick="stopLocationSharing()" disabled>Stop</button>
+        </div>
+        <div class="coords" id="coordinates">Waiting for location...</div>
+        <p class="muted" id="trackingStatus">Location sharing is stopped. Updates are sent every 5 seconds.</p>
+    </div>
+    <nav class="tabs">
+        <button class="on" data-tab="people" onclick="showTab('people')">People</button>
+        <button data-tab="distance" onclick="showTab('distance')">Distance</button>
+        <button data-tab="chat" onclick="showTab('chat')">Chat</button>
+    </nav>
+    <div class="pane on" id="pane-people">
+        <ul class="members" id="membersList"><li>No members yet.</li></ul>
+    </div>
+    <div class="pane" id="pane-distance">
+        <div class="field"><select id="distTo"><option value="">Choose a member</option></select></div>
+        <div class="row">
+            <button class="btn btn-primary btn-sm" onclick="measureDistance()">Measure</button>
+            <button class="btn btn-ghost btn-sm" onclick="clearDistance()">Clear</button>
+        </div>
+        <div class="dist-out" id="distResult">Pick a member to see how far away they are.</div>
+    </div>
+    <div class="pane" id="pane-chat">
+        <div class="chat-log" id="chatLog"><div class="muted">No messages yet.</div></div>
+        <div class="chat-form">
+            <select id="chatTo"><option value="all">Everyone</option></select>
+            <input type="text" id="chatInput" placeholder="Write a message" maxlength="300" onkeydown="if(event.key==='Enter')sendChat()">
+            <button class="btn btn-primary" id="chatBtn" onclick="sendChat()" disabled>Send</button>
+        </div>
+    </div>
+    <div class="credit">Map &copy; OpenStreetMap contributors, CARTO, Esri</div>
+</aside>
+
+<div id="toast" class="toast"></div>
+
+<div class="tools" id="tools">
+    <button class="btn" onclick="centerOnMe()">My location</button>
+    <button class="btn" onclick="fitEveryone()">Show everyone</button>
+    <button class="btn" onclick="toggleRotation()" id="spinBtn">Rotation: On</button>
+    <button class="btn" onclick="toggleGlobe()" id="globeBtn">Flat map</button>
+    <button class="btn" onclick="toggleVoice()" id="voiceBtn">Voice: On</button>
+    <select id="styleSel" onchange="setMapStyle(this.value)">
+        <option value="dark">Dark</option><option value="streets">Streets</option><option value="satellite">Satellite</option>
+    </select>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.6.1/sockjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+
+<script>
+// ---------- CONFIG (matches the Spring Boot backend) ----------
+const WS_URL = "/ws", APP_PREFIX = "/lohithApp";
+const TOPIC_USERS = "/lohithTopic/users", TOPIC_LOCATION = "/lohithTopic/location", TOPIC_MESSAGES = "/lohithTopic/messages";
+const SEP = "#";   // name#token (token hidden in the UI)
+const STYLES = {
+    dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+    streets: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+    satellite: { version: 8, sources: { sat: { type: "raster", tileSize: 256, maxzoom: 18, attribution: "Tiles &copy; Esri",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"] } },
+        layers: [{ id: "sat", type: "raster", source: "sat" }] }
+};
+
+// ---------- STATE ----------
+let stompClient = null, currentUser = null, pendingWireName = null, locationInterval = null;
+let myLocationShown = false, globeOn = true, spinning = true, map = null;
+const members = {}, markers = {};
+let voiceOn = true, distData = { type: "FeatureCollection", features: [] }, measureTarget = null, measureTimer = null;
+const places = {}, geoCache = {};
+const $ = id => document.getElementById(id);
+const mobile = () => window.innerWidth <= 800;
+const heroPadding = () => mobile() ? { top: Math.round(innerHeight * 0.48), right: 0, bottom: 0, left: 0 } : { top: 0, right: 0, bottom: 0, left: 520 };
+let rotateOn = !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches), userBusy = false;
+const viewTarget = { padding: heroPadding(), zoom: 2 };
+const viewPadding = () => mobile() ? { top: 110, right: 0, left: 0, bottom: Math.max($("app").offsetHeight, 170) } : { top: 0, right: 0, bottom: 0, left: 392 };
+
+// ---------- MAP ----------
+function initMap() {
+    try {
+        map = new maplibregl.Map({ container: "map", style: STYLES.dark, center: [78.9, 20.6], zoom: 2, attributionControl: { compact: true } });
+        map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+        map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+        map.on("style.load", function () {
+            if (globeOn) map.setProjection({ type: "globe" });
+            addOverlays();
+            currentStyle = pendingStyle || currentStyle; pendingStyle = null;
+            try { map.setSky({ "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0] }); } catch (e) {}
+        });
+        map.on("load", function () {
+            map.jumpTo({ center: [sunPosition(new Date()).lng, 15], padding: heroPadding() });
+            startRotationLoop();
+        });
+        map.on("dragstart", function () { userBusy = true; });
+        map.on("dragend", function () { userBusy = false; resumeAt = performance.now() + 1500; });
+        map.on("error", function (e) {
+            console.warn("Map error:", e && e.error);
+            if (e && (e.sourceId || e.tile)) return;           // ignore single tile hiccups
+            notify("Map problem: " + ((e && e.error && e.error.message) || "style could not load"));
+            if (pendingStyle && pendingStyle !== "dark") {      // style failed: go back to the working one
+                pendingStyle = null; $("styleSel").value = "dark"; currentStyle = "dark";
+                map.setStyle(STYLES.dark, { diff: false });
+            }
+        });
+    } catch (err) { console.error(err); $("joinHint").innerText = "The map could not start (needs WebGL and internet)."; }
+}
+// Rotation = a simple frame loop. "Off" only flips a flag: it never touches the map camera.
+let loopOn = false, resumeAt = 0;
+function startRotationLoop() {
+    if (loopOn) return;
+    loopOn = true;
+    let last = performance.now();
+    function frame(t) {
+        const dt = Math.min(0.1, (t - last) / 1000); last = t;
+        try {
+            if (rotateOn && map && !userBusy && t > resumeAt && !map.isMoving() && map.getZoom() <= 4.5) {
+                const c = map.getCenter();
+                map.jumpTo({ center: [c.lng - 7 * dt, c.lat] });     // west to east, like the real Earth
+            }
+        } catch (e) { console.warn("rotation:", e); }
+        requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+}
+function setRotation(on) {
+    rotateOn = on;
+    $("spinBtn").innerText = on ? "Rotation: On" : "Rotation: Off";
+    if (on && map && map.getZoom() > 4.5) map.easeTo({ zoom: 2.2, padding: viewPadding(), duration: 1600 });   // zoom back out, then it spins
+}
+function toggleRotation() { setRotation(!rotateOn); }
+function pauseRotation() { if (rotateOn) setRotation(false); }
+initMap();
+$("spinBtn").innerText = rotateOn ? "Rotation: On" : "Rotation: Off";
+
+// ---------- REAL-TIME EARTH (day / night) ----------
+function sunPosition(date) {           // sub-solar point for the current UTC time
+    const r = Math.PI / 180, d = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+    const g = (357.529 + 0.98560028 * d) % 360, q = (280.459 + 0.98564736 * d) % 360;
+    const L = q + 1.915 * Math.sin(g * r) + 0.020 * Math.sin(2 * g * r), e = 23.439 - 0.00000036 * d;
+    const ra = Math.atan2(Math.cos(e * r) * Math.sin(L * r), Math.cos(L * r)) / r;
+    const dec = Math.asin(Math.sin(e * r) * Math.sin(L * r)) / r;
+    const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+    let lng = (ra - gmst * 15) % 360;
+    if (lng > 180) lng -= 360; if (lng < -180) lng += 360;
+    return { lat: dec, lng: lng };
+}
+function nightGeoJSON() {
+    const r = Math.PI / 180, sun = sunPosition(new Date());
+    let dec = sun.lat; if (Math.abs(dec) < 0.01) dec = 0.01;
+    const ring = [];
+    for (let lng = -180; lng <= 180; lng += 2)
+        ring.push([lng, Math.atan(-Math.cos((lng - sun.lng) * r) / Math.tan(dec * r)) / r]);
+    const pole = dec > 0 ? -89.9 : 89.9;
+    ring.push([180, pole], [-180, pole], ring[0]);
+    return { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} };
+}
+function addOverlays() {               // re-added after every style change
+    if (!map.getSource("night")) map.addSource("night", { type: "geojson", data: nightGeoJSON() });
+    if (!map.getLayer("night-fill")) map.addLayer({ id: "night-fill", type: "fill", source: "night", paint: { "fill-color": "#010616", "fill-opacity": 0.42 } });
+    if (!map.getSource("dist")) map.addSource("dist", { type: "geojson", data: distData });
+    if (!map.getLayer("dist-line")) map.addLayer({ id: "dist-line", type: "line", source: "dist",
+        layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ff7a3d", "line-width": 3, "line-dasharray": [2, 2] } });
+}
+setInterval(function () { if (map && map.getSource("night")) map.getSource("night").setData(nightGeoJSON()); }, 60000);
+
+function showTab(t) {
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+    document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + t));
+    if (mobile()) setSheet(true);
+}
+function setSheet(open) {              // phone: bottom sheet is collapsed or open
+    if (!mobile()) return;
+    $("app").classList.toggle("min", !open);
+    if (map && document.body.classList.contains("in-app")) map.easeTo({ padding: viewPadding(), duration: 350 });
+}
+function toggleSheet() { setSheet($("app").classList.contains("min")); }
+function setApp(on) {
+    document.body.classList.toggle("in-app", on);
+    $("app").classList.toggle("min", on && mobile());     // on phones the sheet starts collapsed so the globe stays visible
+    if (!map) return;
+    viewTarget.padding = on ? viewPadding() : heroPadding();
+    viewTarget.zoom = on ? 2.2 : 2;
+    map.easeTo({ padding: viewTarget.padding, zoom: viewTarget.zoom, duration: 1400 });
+}
+let currentStyle = "dark", pendingStyle = null, toastTimer = null;
+function reloadStyle(v) {              // full reload so projection + overlays are always re-applied
+    pendingStyle = v;
+    map.setStyle(STYLES[v], { diff: false });
+}
+function setMapStyle(v) { reloadStyle(v); }
+window.addEventListener("error", function (e) { notify("Script error: " + e.message); });
+window.addEventListener("unhandledrejection", function (e) { notify("Script error: " + (e.reason && e.reason.message || e.reason)); });
+function notify(msg) {
+    const t = $("toast"); t.innerText = msg; t.style.display = "block";
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.style.display = "none"; }, 7000);
+}
+function toggleGlobe() {
+    globeOn = !globeOn;
+    $("globeBtn").innerText = globeOn ? "Flat map" : "Globe";
+    reloadStyle(currentStyle);
+}
+function flyTo(ll, zoom) { pauseRotation(); map.flyTo({ center: ll, zoom: zoom, padding: viewPadding(), essential: true }); }
+function centerOnMe() {
+    if (currentUser && markers[currentUser.userId]) flyTo(markers[currentUser.userId].marker.getLngLat(), 15);
+    else alert("Start sharing your location first.");
+}
+function fitEveryone() {
+    const ids = Object.keys(markers);
+    if (!ids.length) return;
+    if (ids.length === 1) return flyTo(markers[ids[0]].marker.getLngLat(), 14);
+    const b = new maplibregl.LngLatBounds();
+    ids.forEach(id => b.extend(markers[id].marker.getLngLat()));
+    pauseRotation();
+    map.fitBounds(b, { padding: { top: mobile() ? 120 : 90, bottom: mobile() ? $("app").offsetHeight + 30 : 90, left: mobile() ? 40 : 420, right: mobile() ? 40 : 190 }, maxZoom: 16 });
+}
+function flyToMember(id) { if (markers[id]) flyTo(markers[id].marker.getLngLat(), 15); }
+
+// ---------- HELPERS ----------
+function displayName(wire) { const s = String(wire == null ? "" : wire), i = s.lastIndexOf(SEP); return i >= 0 ? s.slice(0, i) : s; }
+function escapeHtml(v) { return String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]); }
+function makeToken() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10); }
+function pinColor(id) { const c = ["#6cb6ff", "#e5c07b", "#8fd19e", "#f2889b", "#b9a3f5", "#7fd6d0", "#e8e08a"]; return c[Math.abs(Number(id)) % c.length]; }
+function pinHtml(name, id, isMe) {
+    const color = isMe ? "#ff7a3d" : pinColor(id);
+    return '<div class="pin-label" style="--c:' + color + '">' + escapeHtml(name) + (isMe ? " (you)" : "") + '</div>' +
+        '<svg width="24" height="32" viewBox="0 0 24 32"><path fill="' + color + '" d="M12 0C5.4 0 0 5.4 0 12c0 8.8 12 20 12 20s12-11.2 12-20C24 5.4 18.6 0 12 0z"/><circle cx="12" cy="12" r="4.5" fill="#0a0f18"/></svg>';
+}
+
+// ---------- JOIN / WEBSOCKET ----------
+function joinApplication() {
+    const name = $("userName").value.trim();
+    if (!name) return alert("Please enter your name.");
+    if (stompClient && stompClient.connected) return;
+    $("joinBtn").disabled = true;
+    $("connectionStatus").innerText = "Connecting...";
+    pendingWireName = name + SEP + makeToken();
+
+    stompClient = Stomp.over(new SockJS(WS_URL));
+    stompClient.debug = null;
+    stompClient.connect({}, function () {
+        $("connectionStatus").innerText = "Connected";
+        $("connectionStatus").className = "badge on";
+
+        stompClient.subscribe(TOPIC_USERS, function (message) {
+            const user = JSON.parse(message.body);
+            members[user.userId] = displayName(user.userName);
+            displayMembers();
+            if (!currentUser && user.userName === pendingWireName) {
+                currentUser = { userId: user.userId, userName: user.userName, displayName: displayName(user.userName) };
+                $("userDetails").innerText = "Welcome, " + currentUser.displayName;
+                $("shareBtn").disabled = false;
+                $("chatBtn").disabled = false;
+                subscribeChat();
+                setApp(true);
+            }
+        });
+        stompClient.subscribe(TOPIC_LOCATION, function (m) { displayLocations(JSON.parse(m.body)); });
+        stompClient.subscribe(TOPIC_MESSAGES, function (m) {
+            addChat(m.body, currentUser && m.body.indexOf(currentUser.displayName + ": ") === 0 ? "me" : "all");
+        });
+        stompClient.send(APP_PREFIX + "/join", {}, JSON.stringify({ userName: pendingWireName }));
+    }, function (error) { console.error("WebSocket error:", error); handleDisconnect(); });
+}
+
+function handleDisconnect() {
+    if (locationInterval !== null) { clearInterval(locationInterval); locationInterval = null; }
+    stompClient = null; currentUser = null; myLocationShown = false;
+    Object.keys(markers).forEach(id => { markers[id].marker.remove(); delete markers[id]; });
+    $("connectionStatus").innerText = "Disconnected";
+    $("connectionStatus").className = "badge";
+    $("joinBtn").disabled = false;
+    $("joinHint").innerText = "Connection lost. Please join again.";
+    ["shareBtn", "stopBtn", "chatBtn"].forEach(id => $(id).disabled = true);
+    setApp(false);
+}
+
+// ---------- MEMBERS ----------
+function updateChatTargets() {
+    const sel = $("chatTo"), prev = sel.value;
+    sel.innerHTML = '<option value="all">Everyone</option>';
+    Object.keys(members).forEach(id => {
+        if (currentUser && Number(id) === Number(currentUser.userId)) return;
+        const o = document.createElement("option");
+        o.value = id; o.textContent = members[id] + " (private)";
+        sel.appendChild(o);
+    });
+    if (Array.prototype.some.call(sel.options, o => o.value === prev)) sel.value = prev;
+
+    const ds = $("distTo"), dprev = ds.value;
+    ds.innerHTML = '<option value="">Choose a member</option>';
+    Object.keys(members).forEach(id => {
+        if (currentUser && Number(id) === Number(currentUser.userId)) return;
+        const o = document.createElement("option");
+        o.value = id; o.textContent = members[id];
+        ds.appendChild(o);
+    });
+    if (Array.prototype.some.call(ds.options, o => o.value === dprev)) ds.value = dprev;
+}
+function displayMembers() {
+    updateChatTargets();
+    const list = $("membersList");
+    list.innerHTML = "";
+    const ids = Object.keys(members);
+    if (!ids.length) { list.innerHTML = "<li>No members yet.</li>"; return; }
+    ids.forEach(id => {
+        const li = document.createElement("li"), left = document.createElement("div");
+        const isMe = currentUser && Number(id) === Number(currentUser.userId);
+        left.innerHTML = '<span class="av" style="background:' + (isMe ? "#ff7a3d" : pinColor(id)) + '">' + escapeHtml((members[id] || "?").charAt(0).toUpperCase()) + '</span><div>' +
+            escapeHtml(members[id]) + (isMe ? " (you)" : "") + "<small>" +
+            (places[id] && places[id].label ? escapeHtml(places[id].label) + " · " : "") + "ID " + escapeHtml(id) + "</small></div>";
+        li.appendChild(left);
+        const act = document.createElement("div"); act.className = "row";
+        if (markers[id]) {
+            const b = document.createElement("button");
+            b.className = "btn btn-ghost btn-sm"; b.textContent = "Locate";
+            b.onclick = function () { flyToMember(id); };
+            act.appendChild(b);
+        }
+        if (isAdmin() && !isMe) {
+            const x = document.createElement("button");
+            x.className = "btn btn-danger btn-sm"; x.textContent = "Remove";
+            x.onclick = function () { adminRemove(id); };
+            act.appendChild(x);
+        }
+        li.appendChild(act);
+        list.appendChild(li);
+    });
+}
+
+// ---------- SHARE LOCATION ----------
+function startLocationSharing() {
+    if (!currentUser) return alert("Please join first.");
+    if (!stompClient || !stompClient.connected) return alert("WebSocket is disconnected.");
+    if (!navigator.geolocation) return alert("Geolocation is not supported by your browser.");
+    if (!window.isSecureContext) return alert("Browsers block location on insecure pages.\nOpen the app at http://localhost:8080 or use HTTPS.");
+    if (locationInterval !== null) return;
+    $("shareBtn").disabled = true; $("stopBtn").disabled = false;
+    $("trackingStatus").innerText = "Requesting location permission...";
+    getAndSendLocation();
+    locationInterval = setInterval(getAndSendLocation, 5000);
+}
+function geoErrorText(err) {
+    if (err.code === 1) return "Location permission denied. Click the lock icon in the address bar, allow Location, then reload.";
+    if (err.code === 2) return "Location unavailable. Turn on Location Services in your device settings.";
+    if (err.code === 3) return "Location request timed out. Retrying...";
+    return "Location error: " + err.message;
+}
+function sendPosition(pos) {
+    if (locationInterval === null) return;   // stopped while waiting
+    const lat = pos.coords.latitude, lng = pos.coords.longitude;
+    $("coordinates").innerText = "Lat " + lat.toFixed(6) + " | Lng " + lng.toFixed(6) + " (~" + Math.round(pos.coords.accuracy) + " m)";
+    $("trackingStatus").innerText = "Last update " + new Date().toLocaleTimeString();
+    stompClient.send(APP_PREFIX + "/location", {}, JSON.stringify({ userId: currentUser.userId, userName: currentUser.userName, latitude: lat, longitude: lng }));
+}
+function getAndSendLocation() {
+    if (!currentUser || !stompClient || !stompClient.connected) { $("trackingStatus").innerText = "Disconnected. Location not sent."; return; }
+    navigator.geolocation.getCurrentPosition(sendPosition, function (err) {
+        if (err.code === 1) { stopLocationSharing(); $("trackingStatus").innerText = geoErrorText(err); return; }
+        navigator.geolocation.getCurrentPosition(sendPosition, function (err2) {
+            $("trackingStatus").innerText = geoErrorText(err2);
+        }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 5000 });
+}
+function sendDelete() {   // backend: /location/delete removes this user's pin for everyone
+    if (currentUser && stompClient && stompClient.connected)
+        stompClient.send(APP_PREFIX + "/location/delete", {}, JSON.stringify({ userId: currentUser.userId, userName: currentUser.userName, latitude: 0, longitude: 0 }));
+}
+function stopLocationSharing() {
+    const was = locationInterval !== null;
+    if (was) { clearInterval(locationInterval); locationInterval = null; sendDelete(); }
+    $("shareBtn").disabled = !currentUser; $("stopBtn").disabled = true;
+    $("trackingStatus").innerText = "Location sharing stopped.";
+}
+
+// ---------- CHAT ----------
+function addChat(text, kind) {
+    const log = $("chatLog");
+    if (log.firstChild && log.firstChild.className === "muted") log.innerHTML = "";
+    const d = document.createElement("div");
+    d.className = "chat-msg " + kind; d.textContent = text;
+    log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function subscribeChat() {   // private messages: /queue/messages/{userId}
+    stompClient.subscribe("/queue/messages/" + currentUser.userId, function (m) {
+        let d = null; try { d = JSON.parse(m.body); } catch (e) {}
+        addChat("(private) " + (d ? (d.fromName || "Someone") + ": " + d.message : m.body), "private");
+    });
+}
+function sendChat() {
+    const input = $("chatInput"), text = input.value.trim();
+    if (!text || !currentUser || !stompClient || !stompClient.connected) return;
+    const to = $("chatTo").value;
+    if (to === "all") stompClient.send(APP_PREFIX + "/message/broadcast", {}, currentUser.displayName + ": " + text);
+    else {
+        stompClient.send(APP_PREFIX + "/message/sent", {}, JSON.stringify({ toUserId: Number(to), fromName: currentUser.displayName, message: text }));
+        addChat("(private) You to " + (members[to] || to) + ": " + text, "me");
+    }
+    input.value = "";
+}
+
+// ---------- PLACE NAMES + VOICE ----------
+function speak(text) {
+    if (!voiceOn || !("speechSynthesis" in window)) return;
+    const u = new SpeechSynthesisUtterance(text); u.rate = 0.95; speechSynthesis.speak(u);
+}
+function toggleVoice() {
+    voiceOn = !voiceOn;
+    if (!voiceOn && window.speechSynthesis) speechSynthesis.cancel();
+    $("voiceBtn").innerText = voiceOn ? "Voice: On" : "Voice: Off";
+}
+function lookupPlace(lat, lng) {       // free reverse geocoding (no key), cached per ~1 km
+    const key = lat.toFixed(2) + "," + lng.toFixed(2);
+    if (!geoCache[key]) {
+        geoCache[key] = fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + lat + "&longitude=" + lng + "&localityLanguage=en")
+            .then(r => r.json()).then(d => {
+                const city = d.city || d.locality || d.principalSubdivision || d.countryName || "";
+                const parts = [city];
+                if (d.principalSubdivision && d.principalSubdivision !== city) parts.push(d.principalSubdivision);
+                return { key: key, city: city, label: parts.filter(Boolean).join(", ") || "Unknown place" };
+            }).catch(() => { delete geoCache[key]; return null; });
+    }
+    return geoCache[key];
+}
+function popupHtml(id, name, lat, lng) {
+    const pl = places[id] && places[id].label ? "<br>" + escapeHtml(places[id].label) : "";
+    return "<b>" + escapeHtml(name) + "</b>" + pl + "<br>ID " + escapeHtml(id) + "<br>" + lat.toFixed(6) + ", " + lng.toFixed(6);
+}
+function updatePlace(id, name, lat, lng, isMe) {
+    const key = lat.toFixed(2) + "," + lng.toFixed(2), p = places[id];
+    if (p && (p.key === key || p.pending === key)) return;
+    places[id] = Object.assign({}, p, { pending: key });
+    lookupPlace(lat, lng).then(res => {
+        if (!res) { if (places[id]) places[id].pending = null; return; }
+        const oldCity = places[id] && places[id].city;
+        places[id] = { key: res.key, city: res.city, label: res.label };
+        if (isMe) { $("placeText").innerText = res.label; $("placeChip").style.display = "inline-block"; }
+        else if (res.city && res.city !== oldCity) speak(name + " in " + res.city);   // e.g. "Rajeev in Khammam"
+        if (markers[id]) { const ll = markers[id].marker.getLngLat(); markers[id].marker.getPopup().setHTML(popupHtml(id, name, ll.lat, ll.lng)); }
+        displayMembers();
+    });
+}
+
+// ---------- DISTANCE ----------
+function haversine(a, b) {
+    const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+    return 6371.0088 * 2 * Math.asin(Math.sqrt(h));
+}
+function greatCircle(a, b, n) {        // curved straight-line path over the globe, [lng, lat] points
+    const r = Math.PI / 180, lng1 = a[0] * r, lat1 = a[1] * r, lng2 = b[0] * r, lat2 = b[1] * r;
+    const d = 2 * Math.asin(Math.sqrt(Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin((lng2 - lng1) / 2) ** 2));
+    if (!d) return [a, b];
+    const pts = []; let prev = null, off = 0;
+    for (let i = 0; i <= n; i++) {
+        const f = i / n, A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+        const x = A * Math.cos(lat1) * Math.cos(lng1) + B * Math.cos(lat2) * Math.cos(lng2);
+        const y = A * Math.cos(lat1) * Math.sin(lng1) + B * Math.cos(lat2) * Math.sin(lng2);
+        const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+        let lng = Math.atan2(y, x) / r; const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) / r;
+        if (prev !== null) { while (lng + off - prev > 180) off -= 360; while (lng + off - prev < -180) off += 360; }
+        lng += off; prev = lng; pts.push([lng, lat]);
+    }
+    return pts;
+}
+function measureDistance() {
+    const to = $("distTo").value;
+    if (!to) { $("distResult").innerText = "Choose a member first."; return; }
+    measureTarget = to;
+    refreshDistance(true);
+    clearInterval(measureTimer);
+    measureTimer = setInterval(function () { refreshDistance(false); }, 10000);
+}
+function clearDistance() {
+    clearInterval(measureTimer); measureTarget = null;
+    distData = { type: "FeatureCollection", features: [] };
+    if (map.getSource("dist")) map.getSource("dist").setData(distData);
+    $("distResult").innerText = "Pick a member to see how far away they are.";
+}
+async function refreshDistance(fit) {
+    const out = $("distResult"), me = currentUser && markers[currentUser.userId], other = markers[measureTarget];
+    if (!me) { out.innerText = "Start sharing your location first."; return; }
+    if (!other) { out.innerText = "That member is not sharing a location right now."; return; }
+    const a = me.marker.getLngLat(), b = other.marker.getLngLat(), name = members[measureTarget] || "member";
+    const km = haversine(a, b), dp = km < 10 ? 2 : 0;
+    let line = greatCircle([a.lng, a.lat], [b.lng, b.lat], 64);
+    let text = "Straight-line distance to " + name + ": " + km.toFixed(dp) + " km (" + (km * 0.621371).toFixed(dp) + " mi)", note;
+    if (km < 400) {                    // near enough for a road route
+        try {
+            // your Spring Boot endpoint: POST /location/startToend (RoutingRequest -> RoutingResponse)
+            const res = await fetch("/location/startToend", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ latitudeStart: a.lat, longitudeStart: a.lng, latitudeEnd: b.lat, longitudeEnd: b.lng })
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const rt = await res.json();
+            if (rt.coordinates && rt.coordinates.length) {
+                line = rt.coordinates.map(pt => [pt.longitude, pt.latitude]);   // RoutePoint -> [lng, lat]
+                const mins = Math.max(1, Math.round(rt.durationInSeconds / 60));
+                const eta = mins >= 60 ? Math.floor(mins / 60) + " h " + (mins % 60) + " min" : mins + " min";
+                text = "Road distance to " + name + ": " + rt.distanceInKm.toFixed(1) + " km, about " + eta + " by car";
+                note = "Straight line: " + km.toFixed(1) + " km";
+            } else note = "No road route found, showing the straight line.";
+        } catch (e) { note = "Route service unavailable, showing the straight line."; }
+    } else note = "Too far (or across oceans) for a road route, so this is the straight-line distance over the Earth.";
+    out.innerHTML = escapeHtml(text) + "<br><small>" + escapeHtml(note) + "</small>";
+    distData = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "LineString", coordinates: line }, properties: {} }] };
+    if (map.getSource("dist")) map.getSource("dist").setData(distData);
+    if (fit) {
+        const bb = new maplibregl.LngLatBounds(); line.forEach(pt => bb.extend(pt));
+        pauseRotation();
+        map.fitBounds(bb, { padding: { top: mobile() ? 120 : 90, bottom: mobile() ? $("app").offsetHeight + 30 : 90, left: mobile() ? 40 : 420, right: mobile() ? 40 : 190 }, maxZoom: 15 });
+    }
+}
+
+// ---------- ADMIN ----------
+function isAdmin() { return !!currentUser && currentUser.displayName === "lohith"; }
+function adminRemove(id) {
+    if (!confirm("Remove " + (members[id] || id) + " from the map?")) return;
+    stompClient.send(APP_PREFIX + "/location/admin/delete", {}, JSON.stringify({ targetUserId: Number(id), adminName: currentUser.displayName }));
+}
+
+// ---------- DRAW LOCATIONS ----------
+function displayLocations(locations) {
+    if (!locations || !map) return;
+    Object.values(locations).forEach(loc => {
+        const lat = Number(loc.latitude), lng = Number(loc.longitude), id = loc.userId;
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+        const name = displayName(loc.userName);
+        const isMe = !!currentUser && Number(id) === Number(currentUser.userId);
+        if (members[id] === undefined) members[id] = name;
+        updatePlace(id, name, lat, lng, isMe);
+        const popup = popupHtml(id, name, lat, lng);
+
+        if (markers[id]) {
+            markers[id].marker.setLngLat([lng, lat]);
+            markers[id].marker.getPopup().setHTML(popup);
+            if (markers[id].isMe !== isMe) { markers[id].marker.getElement().firstChild.innerHTML = pinHtml(name, id, isMe); markers[id].isMe = isMe; }
+        } else {
+            const el = document.createElement("div"), inner = document.createElement("div");
+            inner.className = "pin"; inner.innerHTML = pinHtml(name, id, isMe); el.appendChild(inner);
+            const marker = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([lng, lat])
+                .setPopup(new maplibregl.Popup({ offset: [0, -62] }).setHTML(popup)).addTo(map);
+            markers[id] = { marker: marker, isMe: isMe };
+        }
+        if (isMe && !myLocationShown) { myLocationShown = true; pauseRotation(); map.flyTo({ center: [lng, lat], zoom: 15, padding: viewPadding(), duration: 3000, essential: true }); }
+    });
+    const active = new Set(Object.values(locations).map(l => String(l.userId)));   // drop pins that stopped sharing
+    Object.keys(markers).forEach(id => {
+        if (!active.has(id)) {
+            markers[id].marker.remove(); delete markers[id];
+            if (currentUser && Number(id) === Number(currentUser.userId)) {
+                myLocationShown = false;
+                if (locationInterval !== null) { stopLocationSharing(); alert("An admin removed your location from the map."); }
+            }
+        }
+    });
+    displayMembers();
+}
+
+window.addEventListener("beforeunload", function () {
+    if (locationInterval !== null) { clearInterval(locationInterval); locationInterval = null; sendDelete(); }
+    if (stompClient && stompClient.connected) stompClient.disconnect();
+});
+</script>
+</body>
+</html>
